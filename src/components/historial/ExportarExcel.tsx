@@ -2,26 +2,22 @@
 
 import { useState } from "react";
 import { getDatosExportacion, type DatosExportacion } from "@/app/actions/exportar";
+import { fechaMexico, sumarDias } from "@/lib/fecha";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+// Fechas de México, sin importar la zona del dispositivo.
 function todayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return fechaMexico();
 }
 
 function fechaRango(dias: number) {
-  const fin = new Date();
-  const inicio = new Date();
-  inicio.setDate(inicio.getDate() - dias + 1);
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return { inicio: fmt(inicio), fin: fmt(fin) };
+  const fin = fechaMexico();
+  return { inicio: sumarDias(fin, -dias + 1), fin };
 }
 
 function primerDiaMes() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  return `${fechaMexico().slice(0, 7)}-01`;
 }
 
 // ─── Generador de xlsx en cliente ─────────────────────────────────────────────

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { fmt } from "@/lib/financiero";
+import { fechaMexico } from "@/lib/fecha";
 import { createGasto, updateGasto, deleteGasto } from "@/app/actions/gastos";
 
 type Gasto = {
@@ -172,8 +173,8 @@ export function GastosPanel({
     router.push(`/dashboard/gastos?fecha=${nuevaFecha}`);
   }
 
-  const hoy = new Date();
-  const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+  // Hoy en México, como en el servidor (getMexicoDia).
+  const hoyStr = fechaMexico();
 
   return (
     <div className="space-y-4">

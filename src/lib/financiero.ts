@@ -77,19 +77,33 @@ export function tarjetaEfecto(
   return 0;
 }
 
-// Calcula retiro real y comisión a partir del total que transfirió el cliente.
-// Busca el n tal que comision = n*20 y ceil(retiro/1000) = n.
+// Retiro con comisión en transferencia: el cliente transfiere un total y se le da en
+// efectivo el total menos la comisión.
+//   bloques  = total ÷ 1,020, redondeado hacia arriba
+//   comisión = bloques × $20
+//   retiro   = total − comisión
+// Ejemplos: $1,020 → $1,000 + $20 · $1,025 → $985 + $40 · $2,050 → $1,990 + $60.
+//
+// El servidor calcula con esta misma función a partir del total (registrarMovimiento):
+// del retiro solo no se puede recuperar el total ($1,020 y $1,040 dejan los dos $1,000).
+export const BLOQUE_TRANSFERENCIA = 1020;
+export const COMISION_POR_BLOQUE = 20;
+
 export function calcularDesdeTotal(total: number): {
   retiro: number;
   comision: number;
 } {
-  for (let n = 1; n <= 50; n++) {
-    const comision = n * 20;
-    const retiro = total - comision;
-    if (retiro <= 0) break;
-    if (Math.ceil(retiro / 1000) === n) return { retiro, comision };
-  }
-  return { retiro: Math.max(0, total - 20), comision: 20 };
+  if (!Number.isFinite(total) || total <= 0) return { retiro: 0, comision: 0 };
+  const bloques = Math.ceil(total / BLOQUE_TRANSFERENCIA);
+  const comision = bloques * COMISION_POR_BLOQUE;
+  // Redondeo a centavos: con decimales, la resta en punto flotante deja colas (985.2999…).
+  const retiro = Math.round((total - comision) * 100) / 100;
+  return { retiro, comision };
+}
+
+// Lo que transfirió el cliente en un retiro con comisión en transferencia ya guardado.
+export function totalTransferido(monto: number, comision: number): number {
+  return Math.round((monto + comision) * 100) / 100;
 }
 
 // La caja chica solo crece cuando la operación está COMPLETADA

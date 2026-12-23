@@ -3,6 +3,7 @@
 import { logoutAction } from "@/app/actions/auth";
 import type { Rol } from "@/lib/session";
 import { useEffect, useState } from "react";
+import { TZ } from "@/lib/fecha";
 
 function RelojFecha() {
   const [ahora, setAhora] = useState<Date | null>(null);
@@ -15,12 +16,15 @@ function RelojFecha() {
 
   if (!ahora) return null;
 
+  // El reloj marca la hora de México, esté donde esté el dispositivo.
   const fecha = ahora.toLocaleDateString("es-MX", {
+    timeZone: TZ,
     weekday: "long",
     day: "numeric",
     month: "long",
   });
   const hora = ahora.toLocaleTimeString("es-MX", {
+    timeZone: TZ,
     hour: "2-digit",
     minute: "2-digit",
   });

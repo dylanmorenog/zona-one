@@ -3,6 +3,7 @@
 import { registrarServicio } from "@/app/actions/servicios";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { horaMexico } from "@/lib/fecha";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -129,10 +130,7 @@ export function ServiciosPanel({ tipos, serviciosHoy, totalHoy }: Props) {
           ) : (
             <div className="flex-1 overflow-y-auto divide-y divide-gray-800/60">
               {serviciosHoy.map((s) => {
-                const hora = new Date(s.hora).toLocaleTimeString("es-MX", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
+                const hora = horaMexico(s.hora);
                 const nombre =
                   s.notas && s.tipoNombre === "Otro" ? s.notas : s.tipoNombre;
 

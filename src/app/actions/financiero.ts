@@ -4,6 +4,8 @@ import { getSession } from "@/app/actions/auth";
 import { prisma } from "@/lib/db";
 import {
   calcularComision,
+  calcularDesdeTotal,
+  totalTransferido as sumarTotalTransferido,
   cajaChicaEfecto,
   efectivoEfecto,
   efectivoNecesarioRetiro,
@@ -202,6 +204,7 @@ export async function registrarMovimiento({
   sinComision = false,
   ingresoDirecto = false,
   comisionTransferencia,
+  totalTransferido,
 }: {
   tipo: "RETIRO" | "DEPOSITO";
   tipoComision: "EFECTIVO" | "TRANSFERENCIA" | "DESCONTADA" | "MIXTA";
@@ -211,6 +214,9 @@ export async function registrarMovimiento({
   sinComision?: boolean;
   ingresoDirecto?: boolean;
   comisionTransferencia?: number;
+  // Retiro con comisión en transferencia: lo que transfirió el cliente. El retiro y la
+  // comisión se calculan aquí a partir de él (calcularDesdeTotal); `monto` se ignora.
+  totalTransferido?: number;
 }) {
   const session = await getSession();
   if (!session) throw new Error("No autorizado");
@@ -229,7 +235,19 @@ export async function registrarMovimiento({
   // PENDIENTE: comisión se define al confirmar la entrega
   const essinComision = sinComision || ingresoDirecto;
   const estado = tipo === "RETIRO" && pendiente ? "PENDIENTE" : "COMPLETADO";
-  const comision = essinComision || estado === "PENDIENTE" ? 0 : calcularComision(monto);
+  let comision = essinComision || estado === "PENDIENTE" ? 0 : calcularComision(monto);
+
+  // Comisión en transferencia: se parte del total, nunca del retiro que manda la pantalla.
+  // Del retiro solo no se puede saber el total ($1,020 y $1,040 dejan los dos $1,000).
+  if (tipo === "RETIRO" && tipoComision === "TRANSFERENCIA" && !essinComision && estado === "COMPLETADO") {
+    if (totalTransferido === undefined || !Number.isFinite(totalTransferido) || totalTransferido <= 0) {
+      throw new Error("Escribe el total que transfirió el cliente");
+    }
+    const desglose = calcularDesdeTotal(totalTransferido);
+    if (desglose.retiro <= 0) throw new Error("El total no alcanza para cubrir la comisión");
+    monto = desglose.retiro;
+    comision = desglose.comision;
+  }
 
   // Verificar efectivo para retiros inmediatos (ingresoDirecto es siempre DEPOSITO, no aplica)
   if (tipo === "RETIRO" && estado === "COMPLETADO") {
@@ -366,7 +384,18 @@ export async function cancelarMovimiento(movimientoId: number) {
 
 export async function editarMovimiento(
   movimientoId: number,
-  { monto, notas, tipoComision }: { monto: number; notas?: string; tipoComision?: "EFECTIVO" | "TRANSFERENCIA" | "DESCONTADA" | "MIXTA" }
+  {
+    monto,
+    notas,
+    tipoComision,
+    totalTransferido,
+  }: {
+    monto: number;
+    notas?: string;
+    tipoComision?: "EFECTIVO" | "TRANSFERENCIA" | "DESCONTADA" | "MIXTA";
+    // Para retiros con comisión en transferencia: el total; `monto` se ignora.
+    totalTransferido?: number;
+  }
 ) {
   const session = await getSession();
   if (!session) throw new Error("No autorizado");
@@ -382,13 +411,46 @@ export async function editarMovimiento(
     throw new Error("Solo se pueden editar operaciones del día actual");
   }
 
+  const nuevoTipo = tipoComision && !mov.sinComision ? tipoComision : mov.tipoComision;
+  const desdeTotal =
+    mov.tipo === "RETIRO" && nuevoTipo === "TRANSFERENCIA" && !mov.sinComision && mov.estado === "COMPLETADO";
+  const centavos = (n: number) => Math.round(n * 100);
+
+  // Si no cambió el monto (o el total) ni el tipo de comisión, solo se guardan las notas: así
+  // editar una operación vieja no le recalcula la comisión con una regla más nueva.
+  const sinCambioDeMonto =
+    nuevoTipo === mov.tipoComision &&
+    (desdeTotal
+      ? totalTransferido !== undefined &&
+        centavos(totalTransferido) === centavos(sumarTotalTransferido(Number(mov.monto), Number(mov.comision)))
+      : centavos(monto) === centavos(Number(mov.monto)));
+
+  if (sinCambioDeMonto) {
+    await prisma.movimientoFinanciero.update({
+      where: { id: movimientoId },
+      data: { notas: notas?.trim() || null },
+    });
+    revalidatePath("/dashboard/financiero");
+    return;
+  }
+
+  let nuevoMonto = monto;
   // No recalcular comisión si el movimiento fue registrado sin comisión
-  const nuevaComision = mov.sinComision ? 0 : calcularComision(monto);
+  let nuevaComision = mov.sinComision ? 0 : calcularComision(monto);
+  if (desdeTotal) {
+    if (totalTransferido === undefined || !Number.isFinite(totalTransferido) || totalTransferido <= 0) {
+      throw new Error("Escribe el total que transfirió el cliente");
+    }
+    const desglose = calcularDesdeTotal(totalTransferido);
+    if (desglose.retiro <= 0) throw new Error("El total no alcanza para cubrir la comisión");
+    nuevoMonto = desglose.retiro;
+    nuevaComision = desglose.comision;
+  }
 
   await prisma.movimientoFinanciero.update({
     where: { id: movimientoId },
     data: {
-      monto,
+      monto: nuevoMonto,
       comision: nuevaComision,
       notas: notas?.trim() || null,
       ...(tipoComision && !mov.sinComision ? { tipoComision } : {}),

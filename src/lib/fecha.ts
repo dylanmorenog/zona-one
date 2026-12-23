@@ -1,5 +1,37 @@
-// Zona horaria del negocio (México CDT = UTC-5, CST = UTC-6)
-const TZ = "America/Mexico_City";
+// Zona horaria del negocio. Todo lo que dependa de la fecha (qué es "hoy", los permisos
+// del día, las horas que se muestran) se calcula en esta zona, sin importar la del
+// dispositivo ni la del servidor (Railway corre en UTC). Este archivo no importa nada del
+// servidor: también lo usan los componentes del navegador.
+export const TZ = "America/Mexico_City";
+
+type Fecha = Date | string | number;
+
+// "YYYY-MM-DD" de ese instante en México (hoy, si no se pasa nada).
+export function fechaMexico(instante: Fecha = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(instante));
+}
+
+// ¿Ese instante cae en el mismo día de México que `ahora`?
+export function esHoyMexico(instante: Fecha, ahora: Fecha = new Date()): boolean {
+  return fechaMexico(instante) === fechaMexico(ahora);
+}
+
+// "14:05": la hora de México de ese instante, para listas e historial.
+export function horaMexico(instante: Fecha): string {
+  return new Date(instante).toLocaleTimeString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+}
+
+// Fecha con nombre ("martes, 23 de diciembre") en México. Las opciones son las de
+// toLocaleDateString; la zona siempre es la del negocio.
+export function fechaTextoMexico(instante: Fecha, opciones: Intl.DateTimeFormatOptions): string {
+  return new Date(instante).toLocaleDateString("es-MX", { ...opciones, timeZone: TZ });
+}
+
+// Suma días a una fecha "YYYY-MM-DD" sin pasar por la zona del dispositivo.
+export function sumarDias(fechaStr: string, dias: number): string {
+  const [y, m, d] = fechaStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10);
+}
 
 function utcOffsetHoras(y: number, m: number, d: number): number {
   // Computa el offset UTC dinámicamente (maneja DST automáticamente)

@@ -2,6 +2,7 @@ import { getPanelDia } from "@/app/actions/panel";
 import { getSession } from "@/app/actions/auth";
 import { PanelDia } from "@/components/panel/PanelDia";
 import { redirect } from "next/navigation";
+import { fechaTextoMexico } from "@/lib/fecha";
 
 export default async function DashboardPage() {
   const [data, session] = await Promise.all([getPanelDia(), getSession()]);
@@ -14,7 +15,8 @@ export default async function DashboardPage() {
           <h1 className="text-xl font-bold text-white">Panel del día</h1>
           <p className="text-sm text-gray-400">
             {(() => {
-              const s = new Date().toLocaleDateString("es-MX", {
+              // En el servidor (UTC) y no en el navegador: hay que decir la zona.
+              const s = fechaTextoMexico(new Date(), {
                 weekday: "long",
                 day: "numeric",
                 month: "long",

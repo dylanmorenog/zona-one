@@ -15,13 +15,12 @@ import {
 import { fmt } from "@/lib/financiero";
 import { useEffect, useState } from "react";
 import { ExportarExcel } from "./ExportarExcel";
+import { fechaMexico, fechaTextoMexico, horaMexico } from "@/lib/fecha";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function todayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+// Hoy en México, sin importar la zona del dispositivo.
+const todayStr = () => fechaMexico();
 
 function formatFecha(fechaStr: string) {
   const [y, m, d] = fechaStr.split("-").map(Number);
@@ -194,8 +193,7 @@ function DiaActualCard({
   onRefrescar: () => void;
 }) {
   const hoyLabel = (() => {
-    const d = new Date();
-    const s = d.toLocaleDateString("es-MX", {
+    const s = fechaTextoMexico(new Date(), {
       weekday: "long", day: "numeric", month: "long",
     });
     return s.charAt(0).toUpperCase() + s.slice(1);
@@ -528,9 +526,8 @@ function ResumenDia({ dia, fecha }: { dia: DiaSummary; fecha: string }) {
 
 // ─── Tarjetas de área ─────────────────────────────────────────────────────────
 
-function horaCorta(iso: string) {
-  return new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-}
+// Hora de México de cada operación del historial.
+const horaCorta = (iso: string) => horaMexico(iso);
 
 function TarjetaXbox({ xbox }: { xbox: DiaSummary["xbox"] }) {
   const [abierto, setAbierto] = useState(false);

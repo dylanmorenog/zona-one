@@ -3,11 +3,11 @@ import { getSession } from "@/app/actions/auth";
 import { getGastosDelDia, getResumenGastosDia } from "@/app/actions/gastos";
 import { getCategoriasGasto } from "@/app/actions/configuracion";
 import { GastosPanel } from "@/components/gastos/GastosPanel";
+import { fechaMexico } from "@/lib/fecha";
 
-function fechaHoy(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+// Hoy en México. Esta página se arma en el servidor (Railway, en UTC): sin la zona, desde las
+// 18:00 de México ya sería "mañana" y los empleados verían otro día.
+const fechaHoy = () => fechaMexico();
 
 export default async function GastosPage({
   searchParams,

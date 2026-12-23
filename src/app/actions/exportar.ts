@@ -3,23 +3,22 @@
 import { getSession } from "@/app/actions/auth";
 import { prisma } from "@/lib/db";
 import { cajaChicaEfecto } from "@/lib/financiero";
+import { getMexicoRango, horaMexico, sumarDias } from "@/lib/fecha";
 
-function parseLocal(fechaStr: string) {
-  const [y, m, d] = fechaStr.split("-").map(Number);
-  return new Date(y, m - 1, d);
-}
-
-function horaCorta(date: Date) {
-  return date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-}
+// Las horas del Excel, en hora de México: el servidor (Railway) corre en UTC.
+const horaCorta = horaMexico;
 
 export async function getDatosExportacion(fechaInicio: string, fechaFin: string) {
   const session = await getSession();
   if (session?.rol !== "DUENO") throw new Error("Solo el dueño puede exportar");
 
-  const inicio = parseLocal(fechaInicio);
-  const fin = new Date(parseLocal(fechaFin));
-  fin.setDate(fin.getDate() + 1); // fin exclusivo
+  // Operaciones (con hora): de medianoche de México del primer día a medianoche de México
+  // del día siguiente al último (fin exclusivo).
+  const { inicio } = getMexicoRango(fechaInicio);
+  const { fin } = getMexicoRango(fechaFin);
+  // Cierres (solo fecha, guardada como medianoche UTC de ese día de México).
+  const fechaDesde = getMexicoRango(fechaInicio).fechaDate;
+  const fechaHasta = getMexicoRango(sumarDias(fechaFin, 1)).fechaDate; // exclusivo
 
   const [sesionesXbox, servicios, ventas, movimientos, cierres, cierresFinanciero] =
     await Promise.all([
@@ -42,11 +41,11 @@ export async function getDatosExportacion(fechaInicio: string, fechaFin: string)
         orderBy: { hora: "asc" },
       }),
       prisma.cierreDia.findMany({
-        where: { fecha: { gte: inicio, lt: fin } },
+        where: { fecha: { gte: fechaDesde, lt: fechaHasta } },
         orderBy: { fecha: "asc" },
       }),
       prisma.cierreFinanciero.findMany({
-        where: { fecha: { gte: inicio, lt: fin } },
+        where: { fecha: { gte: fechaDesde, lt: fechaHasta } },
         orderBy: { fecha: "asc" },
       }),
     ]);

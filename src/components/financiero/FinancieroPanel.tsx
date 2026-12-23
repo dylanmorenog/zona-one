@@ -10,7 +10,8 @@ import {
   resetearDia,
 } from "@/app/actions/financiero";
 import { useToast } from "@/components/ui/Toast";
-import { calcularComision, calcularDesdeTotal, fmt } from "@/lib/financiero";
+import { calcularComision, calcularDesdeTotal, fmt, totalTransferido } from "@/lib/financiero";
+import { fechaMexico, horaMexico } from "@/lib/fecha";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -126,7 +127,9 @@ export function FinancieroPanel(props: EstadoFinanciero) {
     );
   }
 
-  const hoy = new Date().toDateString();
+  // "Hoy" es el día de México ("YYYY-MM-DD"), aunque el dispositivo esté en otra zona: si
+  // no, desde otro país las operaciones de hoy salían como de ayer y no se podían editar.
+  const hoy = fechaMexico();
 
   return (
     <>
@@ -172,9 +175,9 @@ export function FinancieroPanel(props: EstadoFinanciero) {
         <ModalEditar
           mov={modalEditar}
           cargando={!!cargando}
-          onGuardar={(monto, notas, tipoComision) =>
+          onGuardar={(monto, notas, tipoComision, total) =>
             ejecutar(`editar-${modalEditar.id}`, async () => {
-              await editarMovimiento(modalEditar.id, { monto, notas, tipoComision });
+              await editarMovimiento(modalEditar.id, { monto, notas, tipoComision, totalTransferido: total });
               setModalEditar(null);
             })
           }
@@ -297,7 +300,7 @@ function EfectivoCajaCard({
             <div key={e.id} className="flex justify-between text-xs">
               <span className="text-emerald-400">+${fmt(e.monto)}{e.notas ? ` · ${e.notas}` : ""}</span>
               <span className="text-gray-600">
-                {new Date(e.hora).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}
+                {horaMexico(e.hora)}
               </span>
             </div>
           ))}
@@ -465,7 +468,7 @@ function PanelOperaciones({
                     return <PagoProductoRow key={`pago-${item.pago.id}`} pago={item.pago} />;
                   }
                   const m = item.mov;
-                  const esHoy = new Date(m.hora).toDateString() === movimientoHoy;
+                  const esHoy = fechaMexico(m.hora) === movimientoHoy;
                   const puedeCancelar =
                     esHoy && m.estado !== "CANCELADO" &&
                     (m.tipo === "DEPOSITO" || m.estado === "PENDIENTE" || esDueno);
@@ -500,7 +503,7 @@ function PanelOperaciones({
 // ─── Fila de pago de producto con tarjeta (solo informativo) ─────────────────
 
 function PagoProductoRow({ pago }: { pago: { id: number; hora: string; monto: number } }) {
-  const hora = new Date(pago.hora).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+  const hora = horaMexico(pago.hora);
   return (
     <div className="px-4 py-3">
       <div className="flex gap-3 items-start">
@@ -543,7 +546,7 @@ function MovimientoRow({
   onEditar: () => void;
   onCancelar: () => void;
 }) {
-  const hora = new Date(mov.hora).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+  const hora = horaMexico(mov.hora);
   const esRetiro = mov.tipo === "RETIRO";
   const esEspecial = mov.sinComision || mov.ingresoDirecto;
 
@@ -674,6 +677,7 @@ function FormOperacion({
     sinComision?: boolean;
     ingresoDirecto?: boolean;
     comisionTransferencia?: number;
+    totalTransferido?: number;
   }) => void;
 }) {
   const [tipo, setTipo] = useState<TipoMov | null>(null);
@@ -752,6 +756,8 @@ function FormOperacion({
       sinComision: sinComision || undefined,
       ingresoDirecto: ingresoDirecto || undefined,
       comisionTransferencia: esMixta ? comisionTransferenciaNum : undefined,
+      // El servidor recalcula retiro y comisión a partir de este total.
+      totalTransferido: esTransferencia ? montoNum : undefined,
     });
     setMonto("");
     setNotas("");
@@ -1092,14 +1098,32 @@ function ModalEditar({
 }: {
   mov: Movimiento;
   cargando: boolean;
-  onGuardar: (monto: number, notas?: string, tipoComision?: TipoComision) => void;
+  onGuardar: (monto: number, notas?: string, tipoComision?: TipoComision, totalTransferido?: number) => void;
   onCancelar: () => void;
 }) {
-  const [monto, setMonto] = useState(String(mov.monto));
+  // Con comisión en transferencia se edita el total que transfirió el cliente (como al
+  // registrar) y de ahí salen el retiro y la comisión. Con los demás tipos, el monto.
+  const usaTotal = (tc: TipoComision) =>
+    mov.tipo === "RETIRO" && tc === "TRANSFERENCIA" && !mov.sinComision && mov.estado === "COMPLETADO";
+  const [monto, setMonto] = useState(
+    String(usaTotal(mov.tipoComision) ? totalTransferido(mov.monto, mov.comision) : mov.monto)
+  );
   const [notas, setNotas] = useState(mov.notas ?? "");
   const [tipoComision, setTipoComision] = useState<TipoComision>(mov.tipoComision);
   const montoNum = parseFloat(monto) || 0;
-  const comision = montoNum > 0 ? calcularComision(montoNum) : 0;
+  const conTotal = usaTotal(tipoComision);
+  const desglose = conTotal ? calcularDesdeTotal(montoNum) : null;
+  const comision = desglose ? desglose.comision : montoNum > 0 ? calcularComision(montoNum) : 0;
+  const retiro = desglose ? desglose.retiro : montoNum;
+
+  // Al cambiar de tipo se conserva el efectivo que se entregó: el campo pasa de monto a total
+  // (o al revés) con la comisión que le corresponde.
+  function cambiarTipo(nuevo: TipoComision) {
+    if (usaTotal(nuevo) !== usaTotal(tipoComision) && montoNum > 0) {
+      setMonto(String(usaTotal(nuevo) ? totalTransferido(montoNum, calcularComision(montoNum)) : calcularDesdeTotal(montoNum).retiro));
+    }
+    setTipoComision(nuevo);
+  }
 
   const opcionesComision: { value: TipoComision; label: string }[] =
     mov.tipo === "RETIRO"
@@ -1117,7 +1141,9 @@ function ModalEditar({
         </h2>
 
         <div>
-          <label className="mb-1.5 block text-sm text-gray-400">Monto</label>
+          <label className="mb-1.5 block text-sm text-gray-400">
+            {conTotal ? "Total que transfirió el cliente" : "Monto"}
+          </label>
           <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
             <input
@@ -1127,6 +1153,7 @@ function ModalEditar({
           </div>
           {montoNum > 0 && (
             <p className="mt-1 text-xs text-gray-500">
+              {conTotal && <>Retiro (efectivo): <span className="text-white">${fmt(retiro)}</span> · </>}
               Comisión: <span className="text-brand-400">${fmt(comision)}</span>
             </p>
           )}
@@ -1139,7 +1166,7 @@ function ModalEditar({
               <button
                 key={op.value}
                 type="button"
-                onClick={() => setTipoComision(op.value)}
+                onClick={() => cambiarTipo(op.value)}
                 className={`w-full rounded-lg border px-3 py-2 text-sm text-left transition
                   ${tipoComision === op.value
                     ? "border-brand-500 bg-brand-950/30 text-white"
@@ -1167,8 +1194,11 @@ function ModalEditar({
             Cancelar
           </button>
           <button
-            onClick={() => montoNum > 0 && onGuardar(montoNum, notas.trim() || undefined, tipoComision)}
-            disabled={cargando || montoNum <= 0}
+            onClick={() =>
+              montoNum > 0 && retiro > 0 &&
+              onGuardar(retiro, notas.trim() || undefined, tipoComision, conTotal ? montoNum : undefined)
+            }
+            disabled={cargando || montoNum <= 0 || retiro <= 0}
             className="flex-1 rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-40">
             {cargando ? "Guardando..." : "Guardar"}
           </button>
@@ -1543,7 +1573,7 @@ function ResumenCierre({ props }: { props: EstadoFinanciero }) {
             .sort((a, b) => new Date(b.hora).getTime() - new Date(a.hora).getTime())
             .map((item) => {
               if (item.kind === "pagoProducto") {
-                const hora = new Date(item.pago.hora).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+                const hora = horaMexico(item.pago.hora);
                 return (
                   <div key={`pago-${item.pago.id}`} className="flex items-center gap-3 px-4 py-2.5">
                     <span className="font-mono text-xs text-gray-600">{hora}</span>
@@ -1555,7 +1585,7 @@ function ResumenCierre({ props }: { props: EstadoFinanciero }) {
                 );
               }
               const m = item.mov;
-              const hora = new Date(m.hora).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+              const hora = horaMexico(m.hora);
               const esRetiro = m.tipo === "RETIRO";
               const esEspecial = m.sinComision || m.ingresoDirecto;
               const badgeLabel = m.ingresoDirecto ? "Ingreso de efectivo" : m.sinComision ? "Retiro sin comisión" : esRetiro ? "Retiro" : "Depósito";

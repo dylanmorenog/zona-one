@@ -17,6 +17,7 @@ import {
 import { useToast } from "@/components/ui/Toast";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { horaMexico } from "@/lib/fecha";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -429,10 +430,7 @@ function VistaVenta({
           ) : (
             <div className="flex-1 overflow-y-auto">
               {ventasHoy.map((v) => {
-                const hora = new Date(v.hora).toLocaleTimeString("es-MX", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
+                const hora = horaMexico(v.hora);
                 return (
                   <div
                     key={v.id}
